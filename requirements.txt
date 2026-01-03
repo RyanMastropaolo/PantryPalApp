@@ -1,0 +1,21 @@
+# PantryPal Web Application Dependencies
+
+# OpenAI API client for recipe generation
+openai>=1.0.0
+
+# Environment variable management (loads .env file)
+python-dotenv>=1.0.0
+
+# Web framework for serving the application
+Flask>=3.0.0
+
+# Cross-Origin Resource Sharing (CORS) support
+# Allows frontend to make API requests to the backend
+Flask-CORS>=4.0.0
+
+# WSGI server for production use (optional, for local development)
+# Only needed if running with gunicorn instead of Flask's built-in server
+gunicorn>=21.2.0
+
+# Note: Speech recognition and TTS are handled by browser Web Speech API
+# No additional Python packages needed for voice functionality

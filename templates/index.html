@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PantryPal - AI Recipe Assistant</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #000;
+            color: #fff;
+            overflow-x: hidden;
+            overflow-y: auto; /* Allow scrolling if needed */
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            margin: 0;
+            padding: 0;
+        }
+
+        .container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center; /* Center content initially */
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            overflow-y: auto;
+            min-height: 0; /* Allow flex shrinking */
+        }
+        
+        /* When recipe is active, align to top */
+        .container.recipe-active {
+            justify-content: flex-start;
+            padding: 20px 20px 40px 20px;
+        }
+
+        .face {
+            font-size: 80px;
+            margin-top: 10px; /* Small top margin to prevent cutoff */
+            margin-bottom: 20px;
+            animation: pulse 2s ease-in-out infinite;
+            user-select: none;
+            line-height: 1; /* Prevent extra spacing */
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        @keyframes blink {
+            0%, 90%, 100% { opacity: 1; }
+            95% { opacity: 0.3; }
+        }
+
+        .face.blinking {
+            animation: blink 3s ease-in-out infinite;
+        }
+
+        .status-text {
+            font-size: 22px; /* Slightly smaller */
+            text-align: center;
+            margin: 10px 0; /* Reduced margins */
+            min-height: 50px; /* Reduced min-height */
+            padding: 8px 10px; /* Reduced padding */
+            line-height: 1.3; /* Tighter line height */
+        }
+        
+        /* LCD Display - matches test_run.py LCD output */
+        .lcd-display {
+            background: #1a1a1a;
+            border: 3px solid #4CAF50;
+            border-radius: 10px;
+            padding: 15px 20px; /* Reduced vertical padding */
+            margin: 10px 0; /* Reduced margins */
+            min-height: 100px; /* Reduced min-height */
+            max-height: 200px; /* Limit max height */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Courier New', monospace;
+            font-size: 20px;
+            color: #4CAF50;
+            text-align: center;
+            line-height: 1.4; /* Tighter line height */
+            box-shadow: 0 0 20px rgba(76, 175, 80, 0.3);
+            overflow: hidden; /* Prevent overflow */
+        }
+        
+        .lcd-display.hidden {
+            display: none;
+        }
+        
+        .lcd-display.thinking {
+            color: #ffd700;
+            animation: thinkingPulse 1.5s ease-in-out infinite;
+        }
+        
+        @keyframes thinkingPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .lcd-display.timer {
+            font-size: 60px;
+            font-weight: bold;
+            color: #ff6b6b;
+            font-variant-numeric: tabular-nums;
+            animation: timerPulse 1s ease-in-out infinite;
+        }
+        
+        @keyframes timerPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        @media (max-width: 480px) {
+            .lcd-display.timer {
+                font-size: 48px;
+            }
+        }
+
+        .recipe-content {
+            width: 100%;
+            max-width: 600px;
+            display: none;
+        }
+
+        .recipe-content.active {
+            display: block;
+        }
+
+        .recipe-title {
+            font-size: 28px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 20px;
+            color: #ffd700;
+        }
+
+        .ingredients-section {
+            background: #111;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+
+        .ingredients-title {
+            font-size: 18px;
+            margin-bottom: 10px;
+            color: #4CAF50;
+        }
+
+        .ingredients-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .ingredient-tag {
+            background: #333;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+        }
+
+        .step-container {
+            background: #111;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+        }
+
+        .step-number {
+            font-size: 20px;
+            color: #ffd700;
+            margin-bottom: 10px;
+        }
+
+        .step-text {
+            font-size: 18px;
+            line-height: 1.6;
+        }
+
+
+        .button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 25px;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s;
+        }
+
+        .button:hover {
+            background: #45a049;
+            transform: scale(1.05);
+        }
+
+        .button:active {
+            transform: scale(0.95);
+        }
+
+        .button:disabled {
+            background: #555;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        .button.recording {
+            background: #f44336;
+            animation: recordingPulse 1s ease-in-out infinite;
+        }
+
+        @keyframes recordingPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(244, 67, 54, 0.7); }
+            50% { box-shadow: 0 0 0 20px rgba(244, 67, 54, 0); }
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-top: 20px;
+            width: 100%;
+            max-width: 600px;
+        }
+
+        .voice-status {
+            font-size: 16px;
+            color: #888;
+            margin-top: 10px;
+            min-height: 24px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* Desktop/Laptop optimizations */
+        @media (min-width: 768px) {
+            .container {
+                padding: 40px;
+            }
+            
+            .container.recipe-active {
+                padding: 20px 40px 40px 40px;
+            }
+            
+            .face {
+                font-size: 90px; /* Slightly smaller to fit better */
+                margin-top: 10px;
+            }
+            
+            .lcd-display {
+                font-size: 24px;
+                padding: 20px 30px; /* Reduced vertical padding */
+                min-height: 120px; /* Reduced */
+                max-height: 200px;
+            }
+        }
+
+        /* Responsive for smaller screens */
+        @media (max-width: 768px) {
+            .face {
+                font-size: 60px;
+            }
+
+            .status-text {
+                font-size: 20px;
+            }
+
+            .recipe-title {
+                font-size: 24px;
+            }
+
+            .lcd-display {
+                font-size: 18px;
+                padding: 15px;
+                min-height: 100px;
+            }
+        }
+
+        /* Prevent text selection */
+        .no-select {
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="face no-select" id="face">o-o</div>
+        <div class="lcd-display hidden" id="lcdDisplay"></div>
+        <div class="status-text" id="statusText">Initializing PantryPal...</div>
+
+        <div class="recipe-content" id="recipeContent">
+            <div class="recipe-title" id="recipeTitle"></div>
+            
+            <div class="ingredients-section" id="ingredientsSection">
+                <div class="ingredients-title">Ingredients:</div>
+                <div class="ingredients-list" id="ingredientsList"></div>
+            </div>
+
+            <div id="stepsContainer"></div>
+        </div>
+
+        <div class="controls">
+            <div class="voice-status" id="voiceStatus"></div>
+        </div>
+    </div>
+
+    <script>
+        // State management
+        const state = {
+            currentStep: -1, // Initialize to -1, will be set when first step is shown
+            recipe: null,
+            isListening: false,
+            isShowingStep: false, // Prevent concurrent step execution
+            recognition: null,
+            synthesis: null,
+            timerInterval: null,
+            microphoneKeepAlive: null, // Keep-alive interval for microphone
+            flowState: 'greeting', // greeting, getting_ingredients, getting_time, confirming_ingredients, recipe_ready, in_steps
+            ingredientsInput: null,
+            isDishName: false,
+            ingredientsList: null,
+            timeAvailable: null
+        };
+
+        // Face expressions (matching test_run.py)
+        const faces = {
+            happy: '^_^',
+            thinking: '~_~',
+            surprised: '@_@',
+            waiting: 'o_o',
+            robot: 'o-o',  // Default robot face
+            done: '^_^'
+        };
+        
+        // LCD Display functions (matching test_run.py draw functions)
+        function draw_text_center(text, size = 20) {
+            const lcd = document.getElementById('lcdDisplay');
+            if (!lcd) {
+                console.error('LCD display element not found');
+                return;
+            }
+            // Remove all classes that might hide it or change styling
+            lcd.classList.remove('hidden', 'thinking', 'timer');
+            // Reset any inline styles that might interfere
+            lcd.style.fontSize = size + 'px';
+            lcd.style.color = '#4CAF50'; // Reset to default LCD color
+            lcd.textContent = text;
+            // Ensure it's visible - use the display style from CSS
+            lcd.style.display = 'flex';
+            // Force visibility
+            lcd.style.visibility = 'visible';
+            lcd.style.opacity = '1';
+            console.log('📺 LCD displaying:', text);
+            console.log('LCD classes after update:', lcd.className);
+            // Hide status text when LCD is showing
+            const statusText = document.getElementById('statusText');
+            if (statusText) {
+                statusText.style.display = 'none';
+            }
+        }
+        
+        function draw_robot_face() {
+            const lcd = document.getElementById('lcdDisplay');
+            lcd.classList.remove('hidden', 'thinking', 'timer');
+            lcd.style.fontSize = '80px';
+            lcd.textContent = 'o-o';
+            setFace('robot');
+            // Hide status text when LCD is showing
+            document.getElementById('statusText').style.display = 'none';
+        }
+        
+        function draw_thinking() {
+            const lcd = document.getElementById('lcdDisplay');
+            lcd.classList.remove('hidden', 'timer');
+            lcd.classList.add('thinking');
+            lcd.style.fontSize = '24px';
+            lcd.textContent = '...thinking...';
+            setFace('thinking');
+            // Hide status text when LCD is showing
+            document.getElementById('statusText').style.display = 'none';
+        }
+        
+        function draw_timer(seconds) {
+            const lcd = document.getElementById('lcdDisplay');
+            if (!lcd) {
+                console.error('❌ LCD display element not found');
+                return;
+            }
+            console.log('📺 draw_timer called with', seconds, 'seconds');
+            
+            // Remove all other classes and add timer class
+            lcd.classList.remove('hidden', 'thinking');
+            lcd.classList.add('timer');
+            
+            // Ensure it's visible
+            lcd.style.display = 'flex';
+            lcd.style.visibility = 'visible';
+            lcd.style.opacity = '1';
+            
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            const timerText = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            lcd.textContent = timerText;
+            
+            console.log('⏱️ Timer LCD displaying:', timerText);
+            console.log('LCD classes:', lcd.className);
+            console.log('LCD display style:', lcd.style.display);
+            
+            // Hide status text when timer is showing
+            const statusText = document.getElementById('statusText');
+            if (statusText) {
+                statusText.style.display = 'none';
+            }
+        }
+        
+        function draw_waiting_for_voice() {
+            draw_text_center("Say:\n'okay pal,\nnext step'", 20);
+        }
+        
+        function hide_lcd() {
+            document.getElementById('lcdDisplay').classList.add('hidden');
+            // Show status text again
+            document.getElementById('statusText').style.display = 'block';
+        }
+        
+        // Convert seconds to human-readable time format
+        function formatTime(seconds) {
+            if (seconds < 60) {
+                return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+            }
+            
+            const minutes = Math.floor(seconds / 60);
+            const remainingSeconds = seconds % 60;
+            
+            if (remainingSeconds === 0) {
+                return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+            } else {
+                const minutesText = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+                const secondsText = `${remainingSeconds} ${remainingSeconds === 1 ? 'second' : 'seconds'}`;
+                return `${minutesText} and ${secondsText}`;
+            }
+        }
+
+        // Initialize Web Speech API
+        function initSpeech() {
+            // Speech Recognition - Continuous listening mode
+            // Uses laptop/desktop microphone (browser will prompt for permission)
+            if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                state.recognition = new SpeechRecognition();
+                state.recognition.continuous = true; // Continuous listening
+                state.recognition.interimResults = false;
+                state.recognition.lang = 'en-US';
+                
+                console.log('✅ Speech recognition ready - will use laptop microphone');
+                // Note: Browser will prompt for microphone permission and use laptop mic
+
+                state.recognition.onresult = (event) => {
+                    const transcript = event.results[event.results.length - 1][0].transcript;
+                    handleVoiceInput(transcript);
+                };
+
+                state.recognition.onerror = (event) => {
+                    if (event.error !== 'no-speech') {
+                        console.error('Speech recognition error:', event.error);
+                        updateVoiceStatus('Error: ' + event.error);
+                    }
+                };
+
+                state.recognition.onend = () => {
+                    // Auto-restart listening immediately - keep microphone always active
+                    console.log('🔄 Speech recognition ended, restarting...');
+                    if (state.flowState !== 'recipe_complete') {
+                        // Restart immediately to keep microphone active
+                        setTimeout(() => {
+                            if (state.recognition) {
+                                try {
+                                    state.isListening = false; // Reset flag
+                                    startContinuousListening();
+                                    console.log('✅ Microphone restarted');
+                                } catch (e) {
+                                    console.warn('Restart attempt failed, retrying...', e);
+                                    // Retry after a short delay
+                                    setTimeout(() => {
+                                        if (state.recognition && state.flowState !== 'recipe_complete') {
+                                            state.isListening = false;
+                                            startContinuousListening();
+                                        }
+                                    }, 1000);
+                                }
+                            }
+                        }, 100); // Very short delay for immediate restart
+                    }
+                };
+            } else {
+                console.warn('Speech recognition not supported');
+                setStatus('Speech recognition not supported in your browser');
+            }
+
+            // Speech Synthesis - Uses laptop/desktop speakers
+            // Browser will use the default audio output (laptop speakers on desktop)
+            if ('speechSynthesis' in window) {
+                state.synthesis = window.speechSynthesis;
+                console.log('✅ Speech synthesis ready - will use laptop speakers');
+                
+                // Load voices immediately
+                const voices = state.synthesis.getVoices();
+                console.log('Voices loaded on init:', voices.length);
+                
+                // Also listen for voices to load (some browsers load them asynchronously)
+                if (voices.length === 0) {
+                    state.synthesis.onvoiceschanged = () => {
+                        const loadedVoices = state.synthesis.getVoices();
+                        console.log('Voices loaded after event:', loadedVoices.length);
+                        state.synthesis.onvoiceschanged = null; // Remove after first load
+                    };
+                }
+            } else {
+                console.error('❌ Speech synthesis not supported in this browser');
+            }
+        }
+
+        // Update face expression
+        function setFace(expression) {
+            const faceEl = document.getElementById('face');
+            faceEl.textContent = faces[expression] || faces.happy;
+            faceEl.className = 'face no-select';
+            if (expression === 'thinking') {
+                faceEl.classList.add('blinking');
+            }
+        }
+
+        // Update status text
+        function setStatus(text) {
+            document.getElementById('statusText').textContent = text;
+        }
+
+        // Speak text - uses browser TTS directly (plays on web app)
+        // Returns a promise that resolves when speech finishes
+        async function speak(text) {
+            if (!text) return;
+            
+            // Wait for any ongoing speech to finish before starting new speech
+            if (state.synthesis && state.synthesis.speaking) {
+                console.log('⏳ Waiting for current speech to finish...');
+                await new Promise((resolve) => {
+                    const checkSpeaking = setInterval(() => {
+                        if (!state.synthesis.speaking && !state.synthesis.pending) {
+                            clearInterval(checkSpeaking);
+                            resolve();
+                        }
+                    }, 100);
+                    // Timeout after 10 seconds
+                    setTimeout(() => {
+                        clearInterval(checkSpeaking);
+                        resolve();
+                    }, 10000);
+                });
+            }
+            
+            // Use browser TTS directly - this plays audio on the web app
+            console.log('🔊 Speaking via browser TTS:', text);
+            return await browserSpeak(text);
+        }
+        
+        // Browser speech synthesis (plays audio directly in the web app)
+        // Returns a promise that resolves when speech finishes
+        function browserSpeak(text) {
+            return new Promise((resolve, reject) => {
+                if (!text) {
+                    console.warn('No text to speak');
+                    resolve();
+                    return;
+                }
+                
+                if (!('speechSynthesis' in window)) {
+                    console.error('❌ Browser TTS not available - speechSynthesis not supported');
+                    resolve();
+                    return;
+                }
+                
+                // Ensure we have synthesis object
+                if (!state.synthesis) {
+                    state.synthesis = window.speechSynthesis;
+                }
+                
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.rate = 0.9;
+                utterance.pitch = 1.1;
+                utterance.volume = 1.0;
+                
+                // Get voices and select a good one
+                const getVoices = () => {
+                    const voices = state.synthesis.getVoices();
+                    
+                    if (voices && voices.length > 0) {
+                        // Try to find a female voice
+                        const femaleVoice = voices.find(v => 
+                            v.name.toLowerCase().includes('samantha') ||
+                            v.name.toLowerCase().includes('susan') ||
+                            v.name.toLowerCase().includes('karen') ||
+                            v.name.toLowerCase().includes('victoria') ||
+                            v.name.toLowerCase().includes('zira') ||
+                            v.name.toLowerCase().includes('female')
+                        );
+                        
+                        if (femaleVoice) {
+                            utterance.voice = femaleVoice;
+                            console.log('✅ Using voice:', femaleVoice.name);
+                        }
+                    }
+                };
+                
+                // Get voices immediately if available
+                getVoices();
+                
+                // Also listen for voices to load (in case they're not ready)
+                if (state.synthesis.getVoices().length === 0) {
+                    state.synthesis.onvoiceschanged = () => {
+                        getVoices();
+                        state.synthesis.onvoiceschanged = null; // Remove listener after first call
+                    };
+                }
+                
+                // Event handlers
+                utterance.onstart = () => {
+                    console.log('🔊 TTS started speaking:', text.substring(0, 50));
+                };
+                
+                utterance.onend = () => {
+                    console.log('✅ TTS finished speaking');
+                    resolve();
+                };
+                
+                utterance.onerror = (e) => {
+                    console.error('❌ Speech synthesis error:', e.error, e);
+                    resolve(); // Resolve even on error to not block
+                };
+                
+                // Speak
+                try {
+                    state.synthesis.speak(utterance);
+                    console.log('🔊 Speaking via browser TTS:', text.substring(0, 50) + '...');
+                } catch (e) {
+                    console.error('❌ Error calling speak():', e);
+                    resolve();
+                }
+            });
+        }
+
+        // Start continuous listening
+        function startContinuousListening() {
+            if (!state.recognition) {
+                console.warn('Cannot start listening - recognition not initialized');
+                return;
+            }
+
+            if (!state.isListening) {
+                state.isListening = true;
+                try {
+                    state.recognition.start();
+                    updateVoiceStatus('👂 Listening...');
+                    console.log('🎤 Microphone started');
+                } catch (e) {
+                    // Already listening or error - reset and retry
+                    console.warn('Start listening error:', e);
+                    state.isListening = false;
+                    // Retry after short delay
+                    setTimeout(() => {
+                        if (state.recognition && state.flowState !== 'recipe_complete') {
+                            try {
+                                state.isListening = true;
+                                state.recognition.start();
+                                console.log('🎤 Microphone restarted after error');
+                            } catch (retryError) {
+                                console.error('Failed to restart microphone:', retryError);
+                                state.isListening = false;
+                            }
+                        }
+                    }, 500);
+                }
+            } else {
+                console.log('🎤 Already listening');
+            }
+        }
+        
+        // Keep-alive mechanism to ensure microphone stays active
+        function startMicrophoneKeepAlive() {
+            // Check every 10 seconds if microphone is still active
+            state.microphoneKeepAlive = setInterval(() => {
+                if (state.flowState === 'recipe_complete') {
+                    // Stop keep-alive if recipe is complete
+                    if (state.microphoneKeepAlive) {
+                        clearInterval(state.microphoneKeepAlive);
+                        state.microphoneKeepAlive = null;
+                    }
+                    return;
+                }
+                
+                // Check if recognition is still active
+                if (state.recognition) {
+                    // If not listening, restart it
+                    if (!state.isListening) {
+                        console.log('🔄 Keep-alive: Restarting inactive microphone...');
+                        startContinuousListening();
+                    } else {
+                        // Verify it's actually listening by checking if we can restart
+                        // (if it's already listening, start() will throw, which is fine)
+                        try {
+                            // This will fail if already listening, which is what we want
+                            state.recognition.start();
+                        } catch (e) {
+                            // Expected error - means it's already listening
+                            // This is good, microphone is active
+                        }
+                    }
+                }
+            }, 10000); // Check every 10 seconds
+        }
+
+        // Stop listening
+        function stopListening() {
+            if (state.recognition && state.isListening) {
+                state.recognition.stop();
+                state.isListening = false;
+            }
+            // Stop keep-alive when explicitly stopping
+            if (state.microphoneKeepAlive) {
+                clearInterval(state.microphoneKeepAlive);
+                state.microphoneKeepAlive = null;
+            }
+        }
+
+        // Update voice status
+        function updateVoiceStatus(text) {
+            document.getElementById('voiceStatus').textContent = text;
+        }
+
+        // Handle voice input based on current flow state
+        async function handleVoiceInput(transcript) {
+            updateVoiceStatus(`Heard: "${transcript}"`);
+            const lower = transcript.toLowerCase();
+
+            // Check for "okay pal, next step" command
+            // Only process if we're actually in the steps flow and have a valid current step
+            if ((lower.includes('okay pal') && (lower.includes('next') || lower.includes('step'))) || 
+                (lower.includes('next step') || (lower.includes('next') && state.flowState === 'in_steps'))) {
+                // Only proceed if we're in steps flow, have a recipe, and currentStep is valid (>= 0)
+                if (state.flowState === 'in_steps' && state.recipe && state.currentStep >= 0 && state.currentStep < state.recipe.steps.length - 1) {
+                    // Prevent concurrent calls - await the nextStep to ensure proper sequencing
+                    await nextStep();
+                }
+                return;
+            }
+
+            // Check for "start timer" command
+            if (lower.includes('start timer') || lower.includes('begin timer') || lower.includes('start the timer')) {
+                console.log('⏱️ "Start timer" command detected');
+                const currentStep = state.recipe?.steps[state.currentStep];
+                console.log('Current step:', currentStep);
+                console.log('Has timer?', currentStep?.timer);
+                console.log('Flow state:', state.flowState);
+                
+                if (currentStep?.timer && state.flowState === 'in_steps') {
+                    console.log('✅ Starting timer for', currentStep.timer, 'seconds');
+                    if (currentStep.both_sides) {
+                        if (!currentStep.firstSideDone) {
+                            await startTimer(currentStep.timer, true); // First side
+                        } else {
+                            await startTimer(currentStep.timer, false); // Second side
+                        }
+                    } else {
+                        await startTimer(currentStep.timer);
+                    }
+                    return;
+                } else {
+                    console.warn('⚠️ Cannot start timer - step has no timer or wrong flow state');
+                }
+            }
+
+            // Check for proceed/confirm commands
+            const proceedKeywords = ["yes", "okay", "ok", "proceed", "ready", "continue", "go", "let's go", "sure", "i'm ready"];
+            if (proceedKeywords.some(keyword => lower.includes(keyword))) {
+                if (state.flowState === 'confirming_ingredients') {
+                    // User confirmed they have ingredients
+                    speak("Great! Let me create the recipe for you.");
+                    await generateRecipe();
+                    return;
+                }
+            }
+
+            // Handle based on flow state
+            switch (state.flowState) {
+                case 'greeting':
+                    // After greeting, ask for ingredients
+                    break;
+                case 'getting_ingredients':
+                    await handleIngredientsInput(transcript);
+                    break;
+                case 'getting_time':
+                    await handleTimeInput(transcript);
+                    break;
+                case 'confirming_ingredients':
+                    // Already handled above
+                    break;
+                case 'in_steps':
+                    // Already handled above
+                    break;
+            }
+        }
+
+        // Handle ingredients input (matching test_run.py)
+        async function handleIngredientsInput(input) {
+            if (!input || input.trim().length === 0) {
+                speak("I didn't catch that. Please tell me what ingredients you have, or what you would like to make.");
+                draw_text_center("Please speak\nagain", 24);
+                return;
+            }
+
+            state.ingredientsInput = input;
+
+            // Check if it's a dish name or ingredients
+            try {
+                const response = await fetch('/api/check-input-type', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ input: input })
+                });
+
+                const data = await response.json();
+                state.isDishName = data.is_dish_name;
+
+                if (state.isDishName) {
+                    // Get ingredients list for the dish
+                    draw_thinking();
+                    setFace('thinking'); // Ensure face is ~_~
+                    speak("Let me find the ingredients you'll need...");
+
+                    const ingredientsResponse = await fetch('/api/get-ingredients-list', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ dish_name: input })
+                    });
+
+                    const ingredientsData = await ingredientsResponse.json();
+                    state.ingredientsList = ingredientsData.ingredients;
+
+                    draw_text_center(`Ingredients needed:\n${state.ingredientsList.substring(0, 30)}...`, 20);
+                    speak(`To make ${input}, you'll need: ${state.ingredientsList}. When you have all the ingredients ready, say 'yes' or 'ready' to proceed with the recipe.`);
+                    draw_text_center("Say 'yes' or 'ready'\nto proceed", 20);
+                    state.flowState = 'confirming_ingredients';
+                } else {
+                    // User provided ingredients, now ask for time
+                    state.flowState = 'getting_time';
+                    draw_text_center("How much time\ndo you have?", 24);
+                    speak("How much time do you have to cook?");
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                speak("I had trouble understanding. Please try again.");
+                draw_text_center("Please speak\nagain", 24);
+            }
+        }
+
+        // Handle time input (matching test_run.py)
+        async function handleTimeInput(input) {
+            if (!input || input.trim().length === 0) {
+                speak("I didn't catch that. Please tell me how much time you have.");
+                draw_text_center("Please speak\nagain", 24);
+                return;
+            }
+
+            state.timeAvailable = input;
+            await generateRecipe();
+        }
+
+        // Generate recipe (matching test_run.py)
+        async function generateRecipe() {
+            draw_thinking();
+            setFace('thinking'); // Ensure face is ~_~ during thinking
+            speak('Let me create a recipe for you...');
+
+            const ingredients = state.isDishName ? state.ingredientsList : state.ingredientsInput;
+            const timeAvailable = state.timeAvailable || '30 minutes';
+
+            try {
+                // Keep face as ~_~ during API call
+                setFace('thinking');
+                const response = await fetch('/api/generate-recipe', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ingredients: ingredients,
+                        time_available: timeAvailable
+                    })
+                });
+
+                // Keep face as ~_~ while processing response
+                setFace('thinking');
+                const data = await response.json();
+
+                if (data.success) {
+                    state.recipe = data.recipe;
+                    displayRecipe(data.recipe);
+                    setFace('happy');
+                    state.flowState = 'recipe_ready';
+                    
+                    // 1. Announce recipe creation with title
+                    await speak(`I have created a recipe for ${data.recipe.title}.`);
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                    
+                    // 2. List ingredients if available
+                    if (data.recipe.ingredients && data.recipe.ingredients.length > 0) {
+                        // Clean ingredients (remove "Ingredients:" prefix)
+                        const cleanIngredients = data.recipe.ingredients.map(ing => {
+                            return ing.replace(/^ingredients:\s*/i, '').trim();
+                        }).filter(ing => ing && ing.toLowerCase() !== 'ingredients');
+                        
+                        const ingredientsText = cleanIngredients.join(', ');
+                        await speak(`The ingredients you will need are: ${ingredientsText}.`);
+                        await new Promise(resolve => setTimeout(resolve, 1000));
+                    }
+                    
+                    // 3. Explain how to proceed
+                    await speak("I will walk you through each step. When you are ready for the next step, say 'okay pal, next step'.");
+                    draw_text_center("Recipe ready!", 22);
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                    
+                    // 4. Show Step 1
+                    await showStep(0);
+                } else {
+                    throw new Error(data.error || 'Failed to generate recipe');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                setFace('surprised');
+                draw_text_center('Error occurred', 24);
+                speak('Sorry, I had trouble creating the recipe. Please try again.');
+                state.flowState = 'getting_ingredients';
+            }
+        }
+
+        // Display recipe
+        function displayRecipe(recipe) {
+            document.getElementById('recipeTitle').textContent = recipe.title;
+            
+            // Display ingredients - ensure they're shown
+            const ingredientsList = document.getElementById('ingredientsList');
+            ingredientsList.innerHTML = '';
+            
+            console.log('Displaying recipe with ingredients:', recipe.ingredients);
+            
+            if (recipe.ingredients && recipe.ingredients.length > 0) {
+                // Clear and populate ingredients list
+                recipe.ingredients.forEach(ing => {
+                    // Remove "Ingredients:" prefix if present
+                    let cleanIng = ing.trim();
+                    // Remove "Ingredients:" prefix (case insensitive)
+                    cleanIng = cleanIng.replace(/^ingredients:\s*/i, '');
+                    // Remove any leading/trailing whitespace
+                    cleanIng = cleanIng.trim();
+                    
+                    // Only add if not empty
+                    if (cleanIng) {
+                        const tag = document.createElement('div');
+                        tag.className = 'ingredient-tag';
+                        tag.textContent = cleanIng;
+                        ingredientsList.appendChild(tag);
+                    }
+                });
+                console.log(`✅ Displayed ${recipe.ingredients.length} ingredients`);
+            } else {
+                // If no ingredients extracted, try to show a message
+                ingredientsList.innerHTML = '<div class="ingredient-tag">Ingredients will be listed in steps</div>';
+                console.warn('⚠️ No ingredients found in recipe');
+            }
+            
+            // Make sure ingredients section is visible
+            const ingredientsSection = document.getElementById('ingredientsSection');
+            if (ingredientsSection) {
+                ingredientsSection.style.display = 'block';
+            }
+
+            // Display steps
+            const stepsContainer = document.getElementById('stepsContainer');
+            stepsContainer.innerHTML = '';
+            recipe.steps.forEach((step, index) => {
+                const stepDiv = document.createElement('div');
+                stepDiv.className = 'step-container';
+                stepDiv.id = `step-${index}`;
+                stepDiv.innerHTML = `
+                    <div class="step-number">Step ${index + 1}</div>
+                    <div class="step-text">${step.text}</div>
+                `;
+                stepsContainer.appendChild(stepDiv);
+            });
+
+            document.getElementById('recipeContent').classList.add('active');
+            
+            // Switch container to top alignment when recipe is displayed
+            document.querySelector('.container').classList.add('recipe-active');
+        }
+
+        // Show specific step (matching test_run.py)
+        async function showStep(stepIndex) {
+            if (!state.recipe || stepIndex < 0 || stepIndex >= state.recipe.steps.length) {
+                return;
+            }
+
+            // Prevent concurrent step execution - if already showing a step, wait or return
+            if (state.isShowingStep) {
+                console.log('⚠️ Step already being shown, ignoring duplicate call');
+                return;
+            }
+            
+            try {
+                state.isShowingStep = true;
+                state.currentStep = stepIndex;
+                state.flowState = 'in_steps';
+                const step = state.recipe.steps[stepIndex];
+
+                // Reset both sides flag if needed
+                if (step.both_sides) {
+                    step.firstSideDone = false;
+                }
+
+                // Highlight current step
+                document.querySelectorAll('.step-container').forEach((el, idx) => {
+                    if (idx === stepIndex) {
+                        el.style.background = '#1a1a1a';
+                        el.style.border = '2px solid #4CAF50';
+                    } else {
+                        el.style.background = '#111';
+                        el.style.border = 'none';
+                    }
+                });
+
+                // Show step on LCD (matching test_run.py)
+                draw_text_center(step.text, 22);
+                
+                // Speak step (remove timer notation) - wait for it to finish
+                const stepText = step.text.replace(/\(timer:\s*\d+\s*seconds?\)/gi, '').trim();
+                await speak(stepText);
+
+                // Handle timer if needed
+                if (step.timer) {
+                    const timeText = formatTime(step.timer);
+                    if (step.both_sides) {
+                        await speak(`This step requires cooking on both sides. First side: ${timeText}. When you're ready, say 'start the timer'.`);
+                        draw_text_center("First side timer\nSay: 'start the timer'", 20);
+                    } else {
+                        await speak(`This step requires a timer for ${timeText}. When you're ready, say 'start the timer'.`);
+                        draw_text_center("Say: 'start the timer'", 20);
+                    }
+                } else {
+                    setFace('happy');
+                    // Check if this is the last step (no timer, so completion happens when user says "next step")
+                    if (stepIndex >= state.recipe.steps.length - 1) {
+                        // This is the last step - complete the recipe
+                        console.log('Last step completed (no timer)');
+                        await completeRecipe();
+                    } else {
+                        draw_waiting_for_voice();
+                        // Don't repeat the instruction - user already knows to say "okay pal, next step"
+                    }
+                }
+            } finally {
+                // Always mark step display as complete, even if there was an error
+                state.isShowingStep = false;
+            }
+        }
+
+        // Start timer (matching test_run.py)
+        async function startTimer(seconds, isFirstSide = false) {
+            console.log('⏱️ startTimer called with', seconds, 'seconds, isFirstSide:', isFirstSide);
+            const step = state.recipe.steps[state.currentStep];
+            
+            // Show timer immediately on LCD
+            console.log('📺 Drawing timer on LCD...');
+            draw_timer(seconds);
+            
+            // Speak the message
+            if (isFirstSide && step.both_sides) {
+                await speak("Starting timer for the first side!");
+            } else if (step.both_sides && step.firstSideDone) {
+                await speak("Starting timer for the second side!");
+            } else {
+                await speak("Starting timer now!");
+            }
+
+            let remaining = seconds;
+            console.log('⏱️ Timer starting, remaining:', remaining);
+
+            state.timerInterval = setInterval(() => {
+                remaining--;
+                draw_timer(remaining);
+
+                if (remaining <= 0) {
+                    clearInterval(state.timerInterval);
+                    
+                    // Handle timer completion asynchronously
+                    (async () => {
+                        // Play timer done sound first and wait for it to finish
+                        await playSound('timer_done', true);
+                        
+                        // Then speak after sound completes
+                        if (isFirstSide && step.both_sides && !step.firstSideDone) {
+                            // First side done, now do second side
+                            step.firstSideDone = true;
+                            await speak("First side finished! Flip it over.");
+                            draw_robot_face();
+                            
+                            await new Promise(resolve => setTimeout(resolve, 2000));
+                            const timeText = formatTime(seconds);
+                            await speak(`Now cook the second side for ${timeText}. When you're ready, say 'start the timer'.`);
+                            draw_text_center("Second side timer\nSay: 'start the timer'", 20);
+                        } else {
+                            // Timer finished (single timer or second side)
+                            if (step.both_sides && step.firstSideDone) {
+                                await speak("Second side finished! Both sides are done.");
+                            } else {
+                                await speak('Timer finished!');
+                            }
+                            
+                            // Show robot face (matching test_run.py)
+                            await new Promise(resolve => setTimeout(resolve, 1000));
+                            draw_robot_face();
+                            
+                            await new Promise(resolve => setTimeout(resolve, 1000));
+                            // Check if this was the last step
+                            console.log(`Timer finished. Current step: ${state.currentStep}, Total steps: ${state.recipe.steps.length}`);
+                            if (state.currentStep >= state.recipe.steps.length - 1) {
+                                // This was the last step - recipe is complete
+                                console.log('Last step timer finished - completing recipe');
+                                await completeRecipe();
+                            } else {
+                                draw_waiting_for_voice();
+                                // Don't repeat the instruction - user already knows to say "okay pal, next step"
+                            }
+                        }
+                    })();
+                }
+            }, 1000);
+        }
+        
+        // Complete recipe (matching test_run.py)
+        async function completeRecipe() {
+            console.log('🎉🎉🎉 RECIPE COMPLETE FUNCTION CALLED 🎉🎉🎉');
+            console.log('Current step:', state.currentStep);
+            console.log('Total steps:', state.recipe ? state.recipe.steps.length : 'no recipe');
+            
+            state.flowState = 'recipe_complete';
+            stopListening();
+            
+            // Show completion message on LCD first
+            console.log('📺 Showing completion message on LCD...');
+            draw_text_center("Recipe complete!\n ^_^", 32);
+            setFace('done');
+            
+            // Verify LCD is visible
+            const lcd = document.getElementById('lcdDisplay');
+            if (lcd) {
+                console.log('LCD element found, classes:', lcd.className);
+                console.log('LCD text:', lcd.textContent);
+                console.log('LCD display style:', lcd.style.display);
+            } else {
+                console.error('❌ LCD element not found!');
+            }
+            
+            // Play recipe done sound first - wait for it to finish
+            console.log('🔊 Playing recipe_done sound...');
+            try {
+                await playSound('recipe_done', true); // Wait for sound to finish
+                console.log('✅ Recipe done sound finished');
+            } catch (e) {
+                console.error('❌ Error playing recipe_done sound:', e);
+            }
+            
+            // Then say "Recipe complete!" after sound finishes
+            console.log('🔊 Speaking "Recipe complete!"...');
+            try {
+                await speak('Recipe complete!');
+                console.log('✅ "Recipe complete!" spoken');
+            } catch (e) {
+                console.error('❌ Error speaking:', e);
+            }
+            
+            console.log('✅ Recipe completion finished');
+            
+            // Keep display on for a few seconds (like test_run.py)
+            setTimeout(() => {
+                // Could add a reset option here if needed
+            }, 3000);
+        }
+
+        // Update timer display (now handled by draw_timer)
+        function updateTimerDisplay(seconds) {
+            draw_timer(seconds);
+        }
+
+        // Play sound (returns promise for async/await)
+        function playSound(soundName, waitForFinish = false) {
+            return new Promise((resolve) => {
+                try {
+                    // Use Flask route to serve sounds
+                    const audio = new Audio(`/sounds/${soundName}.wav`);
+                    audio.volume = 1.0;
+                    
+                    let resolved = false;
+                    const cleanup = () => {
+                        if (!resolved) {
+                            resolved = true;
+                            resolve();
+                        }
+                    };
+                    
+                    // Add error handler to log issues
+                    audio.addEventListener('error', (e) => {
+                        console.error(`❌ Could not load sound: /sounds/${soundName}.wav`, e, audio.error);
+                        cleanup();
+                    });
+                    
+                    audio.addEventListener('canplaythrough', () => {
+                        console.log(`✅ Sound loaded: ${soundName}`);
+                    });
+                    
+                    if (waitForFinish) {
+                        audio.addEventListener('ended', () => {
+                            console.log(`✅ Sound finished: ${soundName}`);
+                            cleanup();
+                        });
+                    } else {
+                        // Don't wait, just play
+                        setTimeout(cleanup, 100);
+                    }
+                    
+                    const playPromise = audio.play();
+                    if (playPromise !== undefined) {
+                        playPromise
+                            .then(() => {
+                                console.log(`🔊 Playing sound: ${soundName}`);
+                            })
+                            .catch(e => {
+                                console.error(`❌ Could not play sound: ${soundName}`, e);
+                                // Autoplay was blocked - this is normal on first load
+                                // User interaction will enable audio
+                                cleanup();
+                            });
+                    } else {
+                        cleanup();
+                    }
+                } catch (e) {
+                    console.error('❌ Sound error:', soundName, e);
+                    resolve(); // Resolve even on error
+                }
+            });
+        }
+
+        // Next step handler
+        async function nextStep() {
+            console.log(`nextStep called. Current: ${state.currentStep}, Total: ${state.recipe.steps.length}`);
+            // Ensure currentStep is valid (>= 0) before proceeding
+            if (state.currentStep >= 0 && state.currentStep < state.recipe.steps.length - 1) {
+                // Don't say "Moving to next step" - just go to next step
+                await showStep(state.currentStep + 1);
+            } else if (state.currentStep >= state.recipe.steps.length - 1) {
+                // This was the last step - recipe is complete
+                console.log('Last step - completing recipe from nextStep');
+                await completeRecipe();
+            } else {
+                console.log('⚠️ nextStep called but currentStep is invalid:', state.currentStep);
+            }
+        }
+
+        // Start the application flow (matching test_run.py)
+        async function startApp() {
+            // Set face to @_@ during startup sound
+            setFace('surprised'); // @_@
+            
+            // Play startup sound and wait for it to finish (like test_run.py)
+            await playSound('startup', true);
+            
+            // Set face back to robot (o-o) after startup sound
+            setFace('robot');
+            
+            // Show greeting text on LCD instead of robot face
+            draw_text_center("Hello! I am PantryPal,\nyour AI cooking assistant.\nLet's get started!", 20);
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            
+            // Greet user (Robot speaks) - include instructions once
+            await speak("Hello! I'm PantryPal, your AI cooking assistant. Let's get started!");
+            
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            
+            // Ask for ingredients (LCD display)
+            state.flowState = 'getting_ingredients';
+            draw_text_center("What ingredients\ndo you have, or\nwhat would you like to make?", 24);
+            await speak("What ingredients do you have, or what would you like to make?");
+            
+            // Start continuous listening
+            startContinuousListening();
+            
+            // Start keep-alive mechanism to ensure microphone stays active
+            startMicrophoneKeepAlive();
+        }
+
+        // Enable audio on user interaction (required for autoplay)
+        let audioEnabled = false;
+        let appStarted = false;
+        
+        function enableAudio() {
+            if (!audioEnabled) {
+                audioEnabled = true;
+                console.log('✅ Audio enabled by user interaction');
+                // Play a silent sound to unlock audio
+                const silentAudio = new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=');
+                silentAudio.play().catch(() => {});
+                
+                // Start the app if it hasn't started yet
+                if (!appStarted) {
+                    appStarted = true;
+                    setStatus('Starting PantryPal...');
+                    setTimeout(() => {
+                        startApp();
+                    }, 300);
+                }
+            }
+        }
+        
+        // Enable audio on any user interaction
+        document.addEventListener('click', enableAudio, { once: false });
+        document.addEventListener('touchstart', enableAudio, { once: false });
+        document.addEventListener('keydown', enableAudio, { once: false });
+
+        // Initialize on load
+        window.addEventListener('load', () => {
+            initSpeech();
+            setFace('happy');
+            setStatus('Click anywhere to start PantryPal...');
+            
+            // Don't auto-start - wait for user interaction
+            // This ensures audio can play
+        });
+
+        // Note: Web Speech API uses the device's default microphone and speakers
+        // On laptop/desktop, it will use the laptop's built-in mic and speakers
+        // Make sure microphone permissions are granted in your browser
+    </script>
+</body>
+</html>
+
